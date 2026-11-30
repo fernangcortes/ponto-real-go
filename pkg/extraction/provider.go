@@ -6,20 +6,16 @@ import (
 	"github.com/fernangcortes/ponto-real-go/pkg/models"
 )
 
-// Provedores de extração suportados.
-const (
-	ProviderGemini     = "gemini"
-	ProviderOpenRouter = "openrouter"
-)
+// ProviderOpenRouter é o único provedor de extração. A API direta do Gemini
+// saiu em 2026-11-30: os modelos do Google continuam disponíveis pelo
+// OpenRouter, com uma chave só para todos os fornecedores.
+const ProviderOpenRouter = "openrouter"
 
 // ModelosDoProvedor devolve o catálogo do provedor. Provedor desconhecido
 // devolve nil, e nenhum modelo é considerado válido.
 func ModelosDoProvedor(provider string) []ModelOption {
-	switch provider {
-	case ProviderOpenRouter:
+	if provider == ProviderOpenRouter {
 		return OpenRouterModels()
-	case ProviderGemini:
-		return GeminiModels()
 	}
 	return nil
 }
@@ -49,7 +45,7 @@ func NomeAmigavel(provider string) string {
 	if provider == ProviderOpenRouter {
 		return "OpenRouter"
 	}
-	return "Gemini"
+	return provider
 }
 
 // Extractor é a interface para extração de dados de folhas de ponto.
@@ -62,73 +58,79 @@ type Extractor interface {
 	Extract(ctx context.Context, fileBytes []byte, mimeType string) (*models.Timesheet, error)
 }
 
-// GeminiModels retorna os modelos da API direta do Google Gemini.
-func GeminiModels() []ModelOption {
-	return []ModelOption{
-		{
-			ID:          "gemini-2.5-flash",
-			Name:        "⚡ Gemini 2.5 Flash",
-			Description: "Recomendado. Nova geração com maior precisão e rapidez para leitura de tabelas.",
-			Speed:       "Rápido",
-		},
-		{
-			ID:          "gemini-3.1-flash-lite-preview",
-			Name:        "⚡ Gemini 3.1 Flash Lite",
-			Description: "Mais rápido e econômico. Bom para folhas de ponto com layout padrão.",
-			Speed:       "Rápido",
-		},
-		{
-			ID:          "gemini-3.1-pro-preview",
-			Name:        "🧠 Gemini 3.1 Pro",
-			Description: "Mais preciso. Recomendado para folhas com layout complexo ou baixa qualidade.",
-			Speed:       "Moderado",
-		},
-	}
-}
-
 // OpenRouterModels retorna os modelos disponíveis via OpenRouter.
+//
+// Critério da lista (revisada em 2026-11-30 contra openrouter.ai/api/v1/models):
+// só modelos que leem imagem e aceitam response_format, e só da faixa
+// flash/lite/haiku ou gratuitos — nunca os de ponta (Pro, Opus, Sonnet).
+// Preços em US$ por milhão de tokens, entrada/saída, na data da revisão.
+//
+// Todos os desta lista leram certo a ficha real de outubro/2026 (21 de 21
+// horários, 20 de 20 observações). O Gemma 4 31B gratuito ficou de fora:
+// falhou nas cinco chamadas do teste com "Provider returned error".
 func OpenRouterModels() []ModelOption {
 	return []ModelOption{
 		{
-			ID:          "google/gemini-2.5-flash",
-			Name:        "⚡ Gemini 2.5 Flash",
-			Description: "Recomendado. Nova geração da família Flash com maior precisão e context window.",
+			// US$ 0,30 / 2,50. Lê PDF nativamente.
+			ID:          "google/gemini-3.5-flash-lite",
+			Name:        "⚡ Gemini 3.5 Flash Lite",
+			Description: "Recomendado. Geração mais nova do Flash Lite: rápido, barato e lê PDF nativamente.",
 			Speed:       "Rápido",
 		},
 		{
-			ID:          "google/gemini-2.0-flash-001",
-			Name:        "⚡ Gemini 2.0 Flash",
-			Description: "Excelente custo-benefício. Leitura rápida e precisa de tabelas estruturadas.",
+			// US$ 0,825 / 4,125. O mais caro da lista, ainda na faixa Flash.
+			ID:          "google/gemini-3.8-flash",
+			Name:        "🎯 Gemini 3.8 Flash",
+			Description: "O Flash mais novo e mais preciso. Para folhas difíceis: foto torta, digitalização ruim.",
 			Speed:       "Rápido",
 		},
 		{
-			ID:          "openai/gpt-4o-mini",
-			Name:        "🧠 GPT-4o mini",
-			Description: "Econômico e altamente preciso na aderência de esquemas JSON estruturados.",
+			// US$ 0,25 / 1,50.
+			ID:          "google/gemini-3.1-flash-lite",
+			Name:        "⚡ Gemini 3.1 Flash Lite",
+			Description: "O Gemini mais barato. Bom para folhas com layout padrão.",
 			Speed:       "Rápido",
 		},
 		{
-			ID:          "qwen/qwen2.5-vl-72b-instruct",
-			Name:        "👁️ Qwen 2.5 VL 72B",
-			Description: "Estado da arte para OCR e tabelas densas, fotos desalinhadas ou digitalizações de baixa qualidade.",
-			Speed:       "Moderado",
+			// US$ 0,10 / 0,50. Lê PDF nativamente.
+			ID:          "anthropic/claude-haiku-5.5",
+			Name:        "🧠 Claude Haiku 5.5",
+			Description: "O Claude rápido e barato. Muito fiel ao formato JSON pedido e lê PDF nativamente.",
+			Speed:       "Rápido",
 		},
 		{
+			// US$ 0,051 / 0,567. Só imagem: PDF passa pelo conversor do OpenRouter.
+			ID:          "deepseek/deepseek-v4.1-flash",
+			Name:        "🐋 DeepSeek V4.1 Flash",
+			Description: "Muito barato, com visão. Prefira enviar imagem; PDF é convertido pelo OpenRouter antes.",
+			Speed:       "Rápido",
+		},
+		{
+			// US$ 0,0356 / 0,0815. O pago mais barato da lista; lento no teste
+			// de 2026-11-30 (~150 s), embora tenha acertado tudo.
+			ID:          "z-ai/glm-5.3-flash",
+			Name:        "🐢 GLM 5.3 Flash",
+			Description: "O pago mais barato da lista, com visão, mas lento (pode passar de 2 minutos). PDF é convertido pelo OpenRouter antes.",
+			Speed:       "Lento",
+		},
+		{
+			// US$ 0,15 / 0,60.
+			ID:          "minimax/minimax-m3.1-flash",
+			Name:        "⚡ MiniMax M3.1 Flash",
+			Description: "Barato, com visão. Só imagem: PDF é convertido pelo OpenRouter antes.",
+			Speed:       "Rápido",
+		},
+		{
+			// US$ 0,03 / 0,13. Lento no teste de 2026-11-30 (~95 s).
 			ID:          "qwen/qwen3.7-flash",
 			Name:        "⚡ Qwen 3.7 Flash",
-			Description: "Melhor custo-benefício. Visão nativa, 1M de contexto e mais barato que o Qwen 2.5 VL.",
-			Speed:       "Rápido",
+			Description: "Muito barato, com visão nativa e 1M de contexto. Pode demorar mais que os outros.",
+			Speed:       "Variável",
 		},
 		{
-			ID:          "meta/llama-3.2-11b-vision-instruct",
-			Name:        "🦙 Llama 3.2 11B Vision",
-			Description: "Modelo leve e ultra-econômico para detecção e OCR básicos.",
-			Speed:       "Rápido",
-		},
-		{
-			ID:          "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
-			Name:        "🆓 Nemotron 3 Nano Omni",
-			Description: "Gratuito, com visão nativa. Experimental: modelo de raciocínio, pode ser mais lento e sujeito a limites de uso da camada free.",
+			ID:          "nvidia/nemotron-3.5-super-vl:free",
+			Name:        "🆓 Nemotron 3.5 Super VL",
+			Description: "Gratuito, feito para documentos e tabelas. Sujeito aos limites de uso da camada free.",
 			Speed:       "Variável",
 		},
 	}

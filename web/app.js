@@ -1837,28 +1837,15 @@ const settingsBtn = document.getElementById('settingsBtn');
 const settingsModal = document.getElementById('settingsModal');
 const closeSettingsModal = document.getElementById('closeSettingsModal');
 const saveSettingsBtn = document.getElementById('saveSettingsBtn');
-const apiProviderSelect = document.getElementById('apiProvider');
-const geminiApiKeyInput = document.getElementById('geminiApiKey');
 const openRouterApiKeyInput = document.getElementById('openRouterApiKey');
-const geminiKeyGroup = document.getElementById('geminiKeyGroup');
-const openRouterKeyGroup = document.getElementById('openRouterKeyGroup');
 
-// Armazenamento local temporário dos modelos
-let availableModels = {
-    provider: 'gemini',
-    gemini_models: [],
-    openrouter_models: [],
-};
+// Catálogo de modelos do OpenRouter, o único provedor.
+let availableModels = [];
 
-// Atualiza os seletores de modelo do upload conforme o provedor ativo
+// Preenche os dois seletores de modelo do upload com o catálogo.
 const updateModelSelectors = () => {
-    const provider = apiProviderSelect.value;
-    const models =
-        provider === 'openrouter'
-            ? availableModels.openrouter_models
-            : availableModels.gemini_models;
+    const models = availableModels;
 
-    // Atualizar selects no DOM
     [modelSelect, modelSelect2].forEach((select) => {
         if (!select) return;
         select.innerHTML = '';
@@ -1872,30 +1859,13 @@ const updateModelSelectors = () => {
     });
 };
 
-// Alternar exibição dos campos de chave com base no provedor selecionado
-apiProviderSelect.addEventListener('change', () => {
-    const val = apiProviderSelect.value;
-    if (val === 'openrouter') {
-        geminiKeyGroup.style.display = 'none';
-        openRouterKeyGroup.style.display = 'block';
-    } else {
-        geminiKeyGroup.style.display = 'block';
-        openRouterKeyGroup.style.display = 'none';
-    }
-});
-
 // Carrega os modelos disponíveis da API
 const loadModelsList = async () => {
     try {
         const res = await fetch(`${CONFIG.apiBase}/api/models`);
         if (res.ok) {
             const data = await res.json();
-            availableModels.provider = data.provider || 'gemini';
-            availableModels.gemini_models = data.gemini_models || [];
-            availableModels.openrouter_models = data.openrouter_models || [];
-
-            apiProviderSelect.value = availableModels.provider;
-            apiProviderSelect.dispatchEvent(new Event('change'));
+            availableModels = data.openrouter_models || [];
             updateModelSelectors();
         }
     } catch (e) {
@@ -1909,16 +1879,6 @@ const openSettings = async () => {
         const res = await fetch(`${CONFIG.apiBase}/api/settings`);
         if (res.ok) {
             const data = await res.json();
-            apiProviderSelect.value = data.provider || 'gemini';
-            apiProviderSelect.dispatchEvent(new Event('change'));
-
-            if (data.has_gemini_key) {
-                geminiApiKeyInput.placeholder = data.masked_gemini_key || 'Chave configurada';
-            } else {
-                geminiApiKeyInput.placeholder = 'AIzaSy...';
-            }
-            geminiApiKeyInput.value = '';
-
             if (data.has_openrouter_key) {
                 openRouterApiKeyInput.placeholder =
                     data.masked_openrouter_key || 'Chave configurada';
@@ -1934,27 +1894,14 @@ const openSettings = async () => {
 
 const closeSettings = () => {
     settingsModal.classList.remove('show');
-    geminiApiKeyInput.value = '';
     openRouterApiKeyInput.value = '';
 };
 
 const saveSettings = async () => {
-    const provider = apiProviderSelect.value;
-    const geminiKey = geminiApiKeyInput.value.trim();
     const orKey = openRouterApiKeyInput.value.trim();
 
-    // Validação básica se novas chaves estão sendo fornecidas
+    // Sem chave nova e sem chave já salva (placeholder mascarado), não há o que gravar.
     if (
-        provider === 'gemini' &&
-        !geminiKey &&
-        !geminiApiKeyInput.placeholder.includes('*') &&
-        !geminiApiKeyInput.placeholder.includes('...')
-    ) {
-        showToast('A chave Gemini não pode estar vazia', 'error');
-        return;
-    }
-    if (
-        provider === 'openrouter' &&
         !orKey &&
         !openRouterApiKeyInput.placeholder.includes('*') &&
         !openRouterApiKeyInput.placeholder.includes('...')
@@ -1968,8 +1915,6 @@ const saveSettings = async () => {
         saveSettingsBtn.disabled = true;
 
         const payload = {
-            provider: provider,
-            gemini_api_key: geminiKey,
             open_router_api_key: orKey,
         };
 
@@ -2334,7 +2279,7 @@ const Tour = (() => {
         {
             target: '.model-select',
             title: '🤖 Modelo de IA',
-            text: '<b>Gemini 2.5 Flash</b> (recomendado) é o mais preciso e rápido para a maioria das folhas. <b>Flash Lite</b> é uma opção mais econômica para layouts simples, e <b>Pro</b> é indicado para folhas com layout complexo ou baixa qualidade.',
+            text: '<b>Gemini 3.5 Flash Lite</b> (recomendado) é rápido e barato. Os outros, como Claude Haiku, DeepSeek e GLM, também leem bem a folha. Os marcados com 🆓 são gratuitos, mas podem demorar mais ou atingir o limite de uso.',
             pos: 'bottom',
         },
         {
@@ -2346,7 +2291,7 @@ const Tour = (() => {
         {
             target: '#settingsBtn',
             title: '⚙️ Configurações',
-            text: 'Configure sua chave de API aqui. Escolha entre <b>Google Gemini</b> (direto, chave gratuita em aistudio.google.com) ou <b>OpenRouter</b> como provedor de IA.',
+            text: 'Configure aqui sua chave do <b>OpenRouter</b> (openrouter.ai/keys). Uma chave só dá acesso a todos os modelos da lista.',
             pos: 'bottom-left',
         },
         {

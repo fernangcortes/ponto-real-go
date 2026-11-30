@@ -3,7 +3,6 @@
 **Folha de Frequência Inteligente** — Sistema que lê automaticamente folhas de ponto por IA, calcula saldos, gera ocorrências e justificativas para servidores públicos.
 
 [![Go](https://img.shields.io/badge/Go-1.25+-00ADD8?logo=go&logoColor=white)](https://golang.org)
-[![Gemini AI](https://img.shields.io/badge/Gemini_AI-Google-4285F4?logo=google&logoColor=white)](https://ai.google.dev)
 [![OpenRouter](https://img.shields.io/badge/OpenRouter-Multi--modelo-6E56CF)](https://openrouter.ai)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
@@ -15,7 +14,7 @@
 
 ## 📋 Sobre
 
-O **Ponto Real Go** é uma ferramenta web que automatiza o processo de análise de folhas de frequência (ponto eletrônico) para servidores públicos, com regras padrão calibradas para a **UEG (Universidade Estadual de Goiás)** mas configuráveis para outras instituições. O sistema usa IA para extrair os dados de imagens/PDFs da folha de ponto — à escolha do usuário, via **Google Gemini** diretamente ou via **OpenRouter** (com acesso a modelos de diversos provedores, como GPT-4o mini, Qwen e Llama) — concilia a leitura com o calendário e um motor de regras próprio, calcula automaticamente os saldos de horas e gera textos de ocorrência e justificativa prontos para uso no SEI (Sistema Eletrônico de Informações) do estado.
+O **Ponto Real Go** é uma ferramenta web que automatiza o processo de análise de folhas de frequência (ponto eletrônico) para servidores públicos, com regras padrão calibradas para a **UEG (Universidade Estadual de Goiás)** mas configuráveis para outras instituições. O sistema usa IA para extrair os dados de imagens/PDFs da folha de ponto — via **OpenRouter**, com uma chave só para modelos de vários fornecedores (Gemini, Claude, DeepSeek, GLM, MiniMax, Qwen) — concilia a leitura com o calendário e um motor de regras próprio, calcula automaticamente os saldos de horas e gera textos de ocorrência e justificativa prontos para uso no SEI (Sistema Eletrônico de Informações) do estado.
 
 ### 🎯 Para quem é?
 
@@ -32,8 +31,7 @@ Servidores públicos que precisam:
 
 ### 🤖 Leitura Inteligente por IA (Multi-provedor)
 - Upload de imagem (PNG, JPEG, WebP) ou PDF da folha de ponto.
-- Extração automática via **Google Gemini** (Gemini 2.5 Flash, Gemini 3.1 Flash Lite/Pro).
-- Suporte nativo ao **OpenRouter** para modelos variados (Gemini 2.5/2.0 Flash, GPT-4o mini, Qwen 2.5 VL, Qwen 3.7 Flash, Llama 3.2, Nemotron 3 Nano Omni).
+- Extração automática via **OpenRouter**, só com modelos econômicos (Gemini 3.5/3.1 Flash Lite e 3.8 Flash, Claude Haiku 5.5, DeepSeek V4.1 Flash, GLM 5.3 Flash, MiniMax M3.1 Flash, Qwen 3.7 Flash) e gratuito (Nemotron 3.5 Super VL).
 - **Extração por Nome de Arquivo**: se o Vision da IA falhar em achar o mês/ano no papel, o sistema analisa o nome do arquivo enviado (e.g. `abril2026.png`) e deduz o período.
 - **Prompt orientado ao layout do SFR**: instruções dedicadas ao vocabulário e à disposição real da ficha de frequência para reduzir erros de leitura.
 
@@ -113,9 +111,7 @@ Servidores públicos que precisam:
 
 ### Requisitos
 - **Go 1.21+** instalado
-- Uma chave de API de **pelo menos um** provedor de IA:
-  - **Google Gemini** (gratuita em [aistudio.google.com](https://aistudio.google.com)), ou
-  - **OpenRouter** (em [openrouter.ai](https://openrouter.ai)), que dá acesso a modelos de vários provedores com uma única chave.
+- Uma chave de API do **OpenRouter** (em [openrouter.ai/keys](https://openrouter.ai/keys)), que dá acesso a modelos de vários fornecedores com uma única chave.
 
 ### Instalação
 
@@ -132,11 +128,10 @@ go run .
 
 1. Acesse `http://localhost:8080`
 2. Clique no ⚙️ (Configurações) no header
-3. Escolha o provedor de IA (Google Gemini ou OpenRouter) e o modelo desejado
-4. Insira a chave de API correspondente (também pode ser definida via variável de ambiente, veja abaixo)
-5. Pronto! Faça upload da sua folha de ponto
+3. Insira a chave do OpenRouter (também pode ser definida via variável de ambiente, veja abaixo)
+4. Escolha o modelo ao lado do botão Processar e faça upload da sua folha de ponto
 
-As chaves informadas pela interface têm prioridade sobre as variáveis de ambiente e, em execução local, ficam salvas em `settings.json` para não precisar reinformá-las a cada acesso.
+A chave informada pela interface tem prioridade sobre as variáveis de ambiente e, em execução local, fica salva em `settings.json` ao lado do executável para não precisar reinformá-la a cada acesso.
 
 ---
 
@@ -152,7 +147,6 @@ Para hospedar o **Ponto Real Go** no [Render](https://render.com):
    - **Start Command**: `./app`
    - **Environment Variables** (opcionais — também podem ser definidas depois pela interface):
      - `PORT`: `10000` (ou sua preferência)
-     - `GEMINI_API_KEY`: Sua chave do Google Gemini
      - `OPENROUTER_API_KEY`: Sua chave do OpenRouter
 
 O mesmo binário também roda como função serverless na **Vercel** (`vercel.json` + `api/index.go`). Nesse modo (`VERCEL=1`), a persistência de configurações/meses em disco é desabilitada automaticamente — as chaves de API devem ser fornecidas via variáveis de ambiente ou reinformadas pela interface a cada sessão.
@@ -186,7 +180,6 @@ ponto-real-go/
 │   ├── extraction/
 │   │   ├── provider.go        # Interface de extração IA e catálogo de modelos
 │   │   ├── factory.go         # Fábrica de extratores baseada em registro modular
-│   │   ├── gemini.go          # Integração Google Gemini
 │   │   ├── openrouter.go      # Integração OpenRouter API
 │   │   ├── prompt.go          # Prompt de extração (vocabulário e layout do SFR)
 │   │   ├── prompt_adjust.go   # Prompt de ajuste
@@ -206,13 +199,19 @@ ponto-real-go/
 ### Stack Tecnológica
 - **Backend**: Go (net/http, embed, serverless-ready)
 - **Frontend**: HTML5, CSS3, JavaScript vanilla (Rich-Text clipboard support)
-- **IA**: Google Gemini API (direto) & OpenRouter (multi-provedor: Gemini, GPT-4o mini, Qwen, Llama, Nemotron), selecionáveis por chave própria do usuário ou variável de ambiente
+- **IA**: OpenRouter (multi-fornecedor: Gemini, Claude, DeepSeek, GLM, MiniMax, Qwen, Nemotron), por chave própria do usuário ou variável de ambiente
 - **Persistência**: JSON em disco local (opcional)
 - **Tipografia**: Inter + JetBrains Mono (Google Fonts)
 
 ---
 
 ## 📝 Changelog
+
+### Não lançada — Só OpenRouter, com modelos novos e baratos (Novembro 2026)
+- 🔌 **O provedor Gemini direto saiu.** Fica só o OpenRouter: uma chave, todos os modelos. Um `settings.json` antigo que diga `"provider": "gemini"` passa a ser lido como OpenRouter; a `gemini_api_key` é ignorada e some na próxima gravação.
+- 🤖 **Catálogo refeito** só com modelos flash/lite ou gratuitos: Gemini 3.5 Flash Lite (novo padrão), Gemini 3.8 Flash, Gemini 3.1 Flash Lite, Claude Haiku 5.5, DeepSeek V4.1 Flash, GLM 5.3 Flash, MiniMax M3.1 Flash, Qwen 3.7 Flash e Nemotron 3.5 Super VL 🆓. Todos leram certo a ficha real de outubro/2026 (21 de 21 horários, 20 de 20 observações). Saíram o Gemini 2.0 Flash e o Llama 3.2, que nem existem mais no OpenRouter, os modelos antigos e o Gemma 4 31B gratuito, que falhou em todas as chamadas do teste.
+- 🐛 **O modelo padrão do extrator apontava para um modelo extinto** (`google/gemini-2.0-flash`). Agora é sempre o primeiro do catálogo.
+- 🔁 **Falha passageira do OpenRouter é repetida**: 408, 429 (com pausa extra), 502 e 503 — o "Provider returned error" comum nos modelos gratuitos. Chave inválida, falta de saldo e moderação continuam parando na primeira.
 
 ### v1.1.3 — As quatro divergências decididas, e o batimento na coluna errada (Agosto 2026)
 - ⚖️ **As quatro constantes divergentes do gerador foram unificadas**, depois de medidas: o piso da tarde em 3h (era 3h em quatro casos, 2h num e nenhum em dois), a manhã sorteada solta em 200–240 min (era 220–260 num dos três lugares que fazem a mesma pergunta), o desvio dos minutos sempre antes de conferir o piso, e a entrada do dia com as duas saídas calculada pela carga. **Nenhum dia real mudou** — as quatro só afetam combinações de batimentos que os meses do usuário nunca produziram.

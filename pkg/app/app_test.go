@@ -11,7 +11,6 @@ import (
 
 func cfgDeTeste(t *testing.T) Config {
 	t.Helper()
-	t.Setenv("GEMINI_API_KEY", "")
 	t.Setenv("OPENROUTER_API_KEY", "")
 	t.Setenv("PONTO_REAL_RULES", "")
 	return Config{

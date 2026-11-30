@@ -181,7 +181,6 @@ func newHarness(t *testing.T, settings models.AppSettings, ext extraction.Extrac
 	t.Helper()
 	// NewHandler cai nas variáveis de ambiente quando a chave da settings está
 	// vazia; zeramos para o teste não depender da máquina onde roda.
-	t.Setenv("GEMINI_API_KEY", "")
 	t.Setenv("OPENROUTER_API_KEY", "")
 
 	repo := newFakeRepo()
@@ -279,11 +278,8 @@ func TestHealthReportaChaveDoProvedorAtivo(t *testing.T) {
 		settings models.AppSettings
 		pronto   bool
 	}{
-		{"gemini com chave", models.AppSettings{Provider: extraction.ProviderGemini, GeminiAPIKey: "k"}, true},
-		{"gemini sem chave", models.AppSettings{Provider: extraction.ProviderGemini}, false},
-		{"openrouter com chave", models.AppSettings{Provider: extraction.ProviderOpenRouter, OpenRouterAPIKey: "k"}, true},
-		// Olha só a chave do provedor ATIVO: chave do outro provedor não conta.
-		{"openrouter com chave do gemini", models.AppSettings{Provider: extraction.ProviderOpenRouter, GeminiAPIKey: "k"}, false},
+		{"com chave", models.AppSettings{Provider: extraction.ProviderOpenRouter, OpenRouterAPIKey: "k"}, true},
+		{"sem chave", models.AppSettings{Provider: extraction.ProviderOpenRouter}, false},
 	}
 
 	for _, c := range casos {
@@ -296,22 +292,23 @@ func TestHealthReportaChaveDoProvedorAtivo(t *testing.T) {
 			if body["status"] != "ok" {
 				t.Errorf("status = %v", body["status"])
 			}
-			if body["gemini_ready"] != c.pronto {
-				t.Errorf("gemini_ready = %v; esperado %v", body["gemini_ready"], c.pronto)
+			if body["ia_pronta"] != c.pronto {
+				t.Errorf("ia_pronta = %v; esperado %v", body["ia_pronta"], c.pronto)
 			}
 		})
 	}
 }
 
-// Provider vazio vira "gemini" na construção do handler.
-func TestProviderVazioViraGemini(t *testing.T) {
-	h := newHarness(t, models.AppSettings{GeminiAPIKey: "k"}, nil)
+// Settings gravado quando ainda existia o provedor Gemini direto: o handler
+// passa a reportar OpenRouter, que é o único provedor.
+func TestProviderGeminiAntigoViraOpenRouter(t *testing.T) {
+	h := newHarness(t, models.AppSettings{Provider: "gemini", OpenRouterAPIKey: "k"}, nil)
 
 	rec := h.do(t, "GET", "/api/models", nil, "")
 	exigirStatus(t, rec, http.StatusOK)
 
-	if p := decode(t, rec)["provider"]; p != "gemini" {
-		t.Errorf("provider = %v; esperado gemini", p)
+	if p := decode(t, rec)["provider"]; p != "openrouter" {
+		t.Errorf("provider = %v; esperado openrouter", p)
 	}
 }
 
@@ -338,38 +335,38 @@ func TestGetSettingsNuncaVazaAChaveCrua(t *testing.T) {
 }
 
 func TestGetSettingsMascaraChaveCurta(t *testing.T) {
-	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderGemini, GeminiAPIKey: "curta"}, nil)
+	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderOpenRouter, OpenRouterAPIKey: "curta"}, nil)
 
 	rec := h.do(t, "GET", "/api/settings", nil, "")
 	exigirStatus(t, rec, http.StatusOK)
 
-	if got := decode(t, rec)["masked_gemini_key"]; got != "****" {
-		t.Errorf("masked_gemini_key = %v; esperado ****", got)
+	if got := decode(t, rec)["masked_openrouter_key"]; got != "****" {
+		t.Errorf("masked_openrouter_key = %v; esperado ****", got)
 	}
 }
 
 // Chave vazia no payload significa "não mexi neste campo" — o front-end manda o
 // placeholder mascarado de volta, e sobrescrever apagaria a chave real.
 func TestSaveSettingsChaveVaziaPreservaAAtual(t *testing.T) {
-	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderGemini, GeminiAPIKey: "chave-original"}, nil)
+	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderOpenRouter, OpenRouterAPIKey: "chave-original"}, nil)
 
 	rec := h.do(t, "POST", "/api/settings",
-		strings.NewReader(`{"provider":"gemini","gemini_api_key":""}`), "application/json")
+		strings.NewReader(`{"open_router_api_key":""}`), "application/json")
 	exigirStatus(t, rec, http.StatusOK)
 
 	if len(h.settings.gravacoes()) != 1 {
 		t.Fatalf("gravações = %d; esperado 1", len(h.settings.gravacoes()))
 	}
-	if got := h.settings.gravacoes()[0].GeminiAPIKey; got != "chave-original" {
-		t.Errorf("GeminiAPIKey = %q; a chave existente deveria ter sido preservada", got)
+	if got := h.settings.gravacoes()[0].OpenRouterAPIKey; got != "chave-original" {
+		t.Errorf("OpenRouterAPIKey = %q; a chave existente deveria ter sido preservada", got)
 	}
 }
 
 func TestSaveSettingsChaveNovaSubstitui(t *testing.T) {
-	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderGemini, GeminiAPIKey: "antiga"}, nil)
+	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderOpenRouter, OpenRouterAPIKey: "antiga"}, nil)
 
 	rec := h.do(t, "POST", "/api/settings",
-		strings.NewReader(`{"provider":"openrouter","open_router_api_key":"  nova  "}`), "application/json")
+		strings.NewReader(`{"open_router_api_key":"  nova  "}`), "application/json")
 	exigirStatus(t, rec, http.StatusOK)
 
 	salvo := h.settings.gravacoes()[0]
@@ -379,24 +376,25 @@ func TestSaveSettingsChaveNovaSubstitui(t *testing.T) {
 	if salvo.Provider != "openrouter" {
 		t.Errorf("Provider = %q", salvo.Provider)
 	}
-	if salvo.GeminiAPIKey != "antiga" {
-		t.Errorf("GeminiAPIKey = %q; a chave do outro provedor não deveria sumir", salvo.GeminiAPIKey)
-	}
 }
 
-func TestSaveSettingsProviderVazioViraGemini(t *testing.T) {
-	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderOpenRouter}, nil)
+// Um front-end antigo, ainda em cache no navegador, pode mandar provider e
+// gemini_api_key. Os dois são ignorados: o provedor gravado é sempre OpenRouter.
+func TestSaveSettingsIgnoraProvedorGeminiDoPayload(t *testing.T) {
+	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderOpenRouter, OpenRouterAPIKey: "o"}, nil)
 
-	rec := h.do(t, "POST", "/api/settings", strings.NewReader(`{"provider":"  "}`), "application/json")
+	rec := h.do(t, "POST", "/api/settings",
+		strings.NewReader(`{"provider":"gemini","gemini_api_key":"g"}`), "application/json")
 	exigirStatus(t, rec, http.StatusOK)
 
-	if got := h.settings.gravacoes()[0].Provider; got != "gemini" {
-		t.Errorf("Provider = %q; esperado gemini", got)
+	salvo := h.settings.gravacoes()[0]
+	if salvo.Provider != extraction.ProviderOpenRouter || salvo.OpenRouterAPIKey != "o" {
+		t.Errorf("gravado = %+v; esperado openrouter com a chave preservada", salvo)
 	}
 }
 
 func TestSaveSettingsJSONInvalido(t *testing.T) {
-	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderGemini}, nil)
+	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderOpenRouter}, nil)
 
 	rec := h.do(t, "POST", "/api/settings", strings.NewReader(`{quebrado`), "application/json")
 	exigirStatus(t, rec, http.StatusBadRequest)
@@ -409,7 +407,7 @@ func TestSaveSettingsJSONInvalido(t *testing.T) {
 // --- Rules e Models ---
 
 func TestGetRulesDevolveConfigDoMotor(t *testing.T) {
-	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderGemini}, nil)
+	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderOpenRouter}, nil)
 
 	rec := h.do(t, "GET", "/api/rules", nil, "")
 	exigirStatus(t, rec, http.StatusOK)
@@ -423,28 +421,29 @@ func TestGetRulesDevolveConfigDoMotor(t *testing.T) {
 	}
 }
 
-func TestGetModelsListaOsDoisProvedores(t *testing.T) {
-	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderGemini, GeminiAPIKey: "k"}, nil)
+func TestGetModelsListaOCatalogoDoOpenRouter(t *testing.T) {
+	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderOpenRouter, OpenRouterAPIKey: "k"}, nil)
 
 	rec := h.do(t, "GET", "/api/models", nil, "")
 	exigirStatus(t, rec, http.StatusOK)
 
 	body := decode(t, rec)
-	for _, campo := range []string{"gemini_models", "openrouter_models"} {
-		lista, ok := body[campo].([]any)
-		if !ok || len(lista) == 0 {
-			t.Errorf("%s vazio ou ausente", campo)
-		}
+	lista, ok := body["openrouter_models"].([]any)
+	if !ok || len(lista) == 0 {
+		t.Errorf("openrouter_models vazio ou ausente")
 	}
-	if body["has_gemini_key"] != true {
-		t.Errorf("has_gemini_key = %v; esperado true", body["has_gemini_key"])
+	if _, existe := body["gemini_models"]; existe {
+		t.Error("gemini_models não deveria mais existir")
+	}
+	if body["has_or_key"] != true {
+		t.Errorf("has_or_key = %v; esperado true", body["has_or_key"])
 	}
 }
 
 // --- Upload ---
 
 func TestUploadSemChaveRecusa(t *testing.T) {
-	for _, provider := range []string{"gemini", "openrouter"} {
+	for _, provider := range []string{"openrouter"} {
 		t.Run(provider, func(t *testing.T) {
 			h := newHarness(t, models.AppSettings{Provider: provider}, &fakeExtractor{ts: folhaExemplo()})
 
@@ -460,7 +459,7 @@ func TestUploadSemChaveRecusa(t *testing.T) {
 }
 
 func TestUploadTipoNaoSuportado(t *testing.T) {
-	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderGemini, GeminiAPIKey: "k"}, &fakeExtractor{ts: folhaExemplo()})
+	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderOpenRouter, OpenRouterAPIKey: "k"}, &fakeExtractor{ts: folhaExemplo()})
 
 	body, ct := uploadBody(t, "planilha.xlsx", []byte("qualquer coisa"), "application/vnd.ms-excel", nil)
 	rec := h.do(t, "POST", "/api/upload", body, ct)
@@ -477,7 +476,7 @@ func TestUploadTipoNaoSuportado(t *testing.T) {
 // Quando o navegador manda application/octet-stream, o tipo é inferido pelo nome
 // do arquivo e pelos magic bytes.
 func TestUploadInfereMimeQuandoNaoInformado(t *testing.T) {
-	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderGemini, GeminiAPIKey: "k"}, &fakeExtractor{ts: folhaExemplo()})
+	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderOpenRouter, OpenRouterAPIKey: "k"}, &fakeExtractor{ts: folhaExemplo()})
 
 	body, ct := uploadBody(t, "ponto.png", pngValido, "", nil)
 	rec := h.do(t, "POST", "/api/upload", body, ct)
@@ -489,7 +488,7 @@ func TestUploadInfereMimeQuandoNaoInformado(t *testing.T) {
 }
 
 func TestUploadModeloInvalido(t *testing.T) {
-	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderGemini, GeminiAPIKey: "k"}, &fakeExtractor{ts: folhaExemplo()})
+	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderOpenRouter, OpenRouterAPIKey: "k"}, &fakeExtractor{ts: folhaExemplo()})
 
 	body, ct := uploadBody(t, "ponto.png", pngValido, "image/png",
 		map[string]string{"model": "modelo-que-nao-existe"})
@@ -503,13 +502,12 @@ func TestUploadModeloInvalido(t *testing.T) {
 
 func TestUploadUsaModeloPadraoPorProvedor(t *testing.T) {
 	casos := map[string]string{
-		"gemini":     "gemini-2.5-flash",
-		"openrouter": "google/gemini-2.5-flash",
+		"openrouter": "google/gemini-3.5-flash-lite",
 	}
 
 	for provider, esperado := range casos {
 		t.Run(provider, func(t *testing.T) {
-			settings := models.AppSettings{Provider: provider, GeminiAPIKey: "k", OpenRouterAPIKey: "k"}
+			settings := models.AppSettings{Provider: provider, OpenRouterAPIKey: "k"}
 			h := newHarness(t, settings, &fakeExtractor{ts: folhaExemplo()})
 
 			body, ct := uploadBody(t, "ponto.png", pngValido, "image/png", nil)
@@ -526,7 +524,7 @@ func TestUploadUsaModeloPadraoPorProvedor(t *testing.T) {
 }
 
 func TestUploadSucessoProcessaESalvaOMes(t *testing.T) {
-	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderGemini, GeminiAPIKey: "chave-secreta"},
+	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderOpenRouter, OpenRouterAPIKey: "chave-secreta"},
 		&fakeExtractor{ts: folhaExemplo()})
 
 	body, ct := uploadBody(t, "junho2026.png", pngValido, "image/png", nil)
@@ -566,8 +564,8 @@ func TestUploadSucessoProcessaESalvaOMes(t *testing.T) {
 // front-end não conseguia distinguir "sua chave está errada" de "o servidor
 // quebrou".
 func TestUploadChaveInvalidaVira400(t *testing.T) {
-	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderGemini, GeminiAPIKey: "k"},
-		&fakeExtractor{err: fmt.Errorf("%w — Gemini [401]: API key not valid", apperr.ErrProvedorRecusou)})
+	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderOpenRouter, OpenRouterAPIKey: "k"},
+		&fakeExtractor{err: fmt.Errorf("%w — OpenRouter: User not found.", apperr.ErrProvedorRecusou)})
 
 	body, ct := uploadBody(t, "ponto.png", pngValido, "image/png", nil)
 	rec := h.do(t, "POST", "/api/upload", body, ct)
@@ -575,7 +573,7 @@ func TestUploadChaveInvalidaVira400(t *testing.T) {
 
 	// A mensagem do provedor precisa chegar ao usuário, senão ele não sabe o
 	// que corrigir.
-	if msg := decode(t, rec)["error"].(string); !strings.Contains(msg, "API key not valid") {
+	if msg := decode(t, rec)["error"].(string); !strings.Contains(msg, "User not found") {
 		t.Errorf("mensagem = %q; deveria repassar o motivo do provedor", msg)
 	}
 }
@@ -583,7 +581,7 @@ func TestUploadChaveInvalidaVira400(t *testing.T) {
 // Extração que nunca produz folha utilizável não é culpa do usuário nem do
 // nosso servidor: 502 aponta para o serviço de fora.
 func TestUploadExtracaoInutilizavelVira502(t *testing.T) {
-	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderGemini, GeminiAPIKey: "k"},
+	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderOpenRouter, OpenRouterAPIKey: "k"},
 		&fakeExtractor{err: fmt.Errorf("%w após 3 tentativas", apperr.ErrExtracaoFalhou)})
 
 	body, ct := uploadBody(t, "ponto.png", pngValido, "image/png", nil)
@@ -594,7 +592,7 @@ func TestUploadExtracaoInutilizavelVira502(t *testing.T) {
 // Falha inesperada continua sendo 500: o padrão só se aplica ao que não foi
 // classificado.
 func TestUploadErroDesconhecidoVira500(t *testing.T) {
-	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderGemini, GeminiAPIKey: "k"},
+	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderOpenRouter, OpenRouterAPIKey: "k"},
 		&fakeExtractor{err: errors.New("algo totalmente inesperado")})
 
 	body, ct := uploadBody(t, "ponto.png", pngValido, "image/png", nil)
@@ -603,11 +601,11 @@ func TestUploadErroDesconhecidoVira500(t *testing.T) {
 }
 
 func TestUploadSemCampoFile(t *testing.T) {
-	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderGemini, GeminiAPIKey: "k"}, &fakeExtractor{ts: folhaExemplo()})
+	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderOpenRouter, OpenRouterAPIKey: "k"}, &fakeExtractor{ts: folhaExemplo()})
 
 	var buf bytes.Buffer
 	w := multipart.NewWriter(&buf)
-	if err := w.WriteField("model", "gemini-2.5-flash"); err != nil {
+	if err := w.WriteField("model", "google/gemini-3.5-flash-lite"); err != nil {
 		t.Fatal(err)
 	}
 	w.Close()
@@ -622,21 +620,21 @@ func TestUploadSemCampoFile(t *testing.T) {
 // front-end as chama hoje. São a base da Fase 4 (fonte única de verdade).
 
 func TestProcessSemDiasRecusa(t *testing.T) {
-	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderGemini}, nil)
+	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderOpenRouter}, nil)
 
 	rec := h.do(t, "POST", "/api/process", strings.NewReader(`{"dias":[]}`), "application/json")
 	exigirStatus(t, rec, http.StatusBadRequest)
 }
 
 func TestProcessJSONInvalido(t *testing.T) {
-	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderGemini}, nil)
+	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderOpenRouter}, nil)
 
 	rec := h.do(t, "POST", "/api/process", strings.NewReader(`{quebrado`), "application/json")
 	exigirStatus(t, rec, http.StatusBadRequest)
 }
 
 func TestProcessClassificaECalculaResumo(t *testing.T) {
-	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderGemini}, nil)
+	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderOpenRouter}, nil)
 
 	payload := `{"dias":[
 		{"d":1,"w":"Seg","e1":"08:00","s1":"12:00","e2":"13:00","s2":"17:00"},
@@ -671,7 +669,7 @@ func TestProcessClassificaECalculaResumo(t *testing.T) {
 }
 
 func TestValidateDiaCompleto(t *testing.T) {
-	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderGemini}, nil)
+	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderOpenRouter}, nil)
 
 	payload := `{"day":{"d":1,"w":"Seg","e1":"08:00","s1":"12:00","e2":"13:00","s2":"17:00"}}`
 	rec := h.do(t, "POST", "/api/validate", strings.NewReader(payload), "application/json")
@@ -690,7 +688,7 @@ func TestValidateDiaCompleto(t *testing.T) {
 }
 
 func TestValidateAlmocoCurtoDevolveErro(t *testing.T) {
-	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderGemini}, nil)
+	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderOpenRouter}, nil)
 
 	payload := `{"day":{"d":1,"w":"Seg","e1":"08:00","s1":"12:00","e2":"12:30","s2":"16:30"}}`
 	rec := h.do(t, "POST", "/api/validate", strings.NewReader(payload), "application/json")
@@ -709,7 +707,7 @@ func TestValidateAlmocoCurtoDevolveErro(t *testing.T) {
 
 // Lista vazia sai como [] e não null, senão o front-end quebra ao iterar.
 func TestListMonthsVazioDevolveArrayNaoNull(t *testing.T) {
-	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderGemini}, nil)
+	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderOpenRouter}, nil)
 
 	rec := h.do(t, "GET", "/api/months", nil, "")
 	exigirStatus(t, rec, http.StatusOK)
@@ -720,7 +718,7 @@ func TestListMonthsVazioDevolveArrayNaoNull(t *testing.T) {
 }
 
 func TestListMonthsErroDoRepositorio(t *testing.T) {
-	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderGemini}, nil)
+	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderOpenRouter}, nil)
 	h.repo.listErr = fmt.Errorf("disco indisponível")
 
 	rec := h.do(t, "GET", "/api/months", nil, "")
@@ -729,7 +727,7 @@ func TestListMonthsErroDoRepositorio(t *testing.T) {
 
 // Na URL o mês vem como 06_2026 porque a barra separaria segmentos de path.
 func TestLoadMonthConverteUnderscoreEmBarra(t *testing.T) {
-	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderGemini}, nil)
+	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderOpenRouter}, nil)
 	h.repo.dados["06/2026"] = &models.MonthData{
 		MesAno:   "06/2026",
 		Servidor: models.ServerInfo{Nome: "FULANO"},
@@ -755,7 +753,7 @@ func TestLoadMonthConverteUnderscoreEmBarra(t *testing.T) {
 }
 
 func TestLoadMonthInexistenteDevolve404(t *testing.T) {
-	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderGemini}, nil)
+	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderOpenRouter}, nil)
 
 	rec := h.do(t, "GET", "/api/month/01_1999", nil, "")
 	exigirStatus(t, rec, http.StatusNotFound)
@@ -763,7 +761,7 @@ func TestLoadMonthInexistenteDevolve404(t *testing.T) {
 
 // O MesAno do corpo é ignorado: quem manda é o caminho da URL.
 func TestSaveMonthUsaMesAnoDaURL(t *testing.T) {
-	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderGemini}, nil)
+	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderOpenRouter}, nil)
 
 	payload := `{"mes_ano":"99/9999","servidor":{"nome":"FULANO"},"dias":[{"d":1,"w":"Seg"}]}`
 	rec := h.do(t, "POST", "/api/month/06_2026", strings.NewReader(payload), "application/json")
@@ -778,7 +776,7 @@ func TestSaveMonthUsaMesAnoDaURL(t *testing.T) {
 }
 
 func TestSaveMonthJSONInvalido(t *testing.T) {
-	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderGemini}, nil)
+	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderOpenRouter}, nil)
 
 	rec := h.do(t, "POST", "/api/month/06_2026", strings.NewReader(`{quebrado`), "application/json")
 	exigirStatus(t, rec, http.StatusBadRequest)
@@ -791,7 +789,7 @@ func TestSaveMonthJSONInvalido(t *testing.T) {
 // --- Middlewares ---
 
 func TestCORSRespondePreflight(t *testing.T) {
-	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderGemini}, nil)
+	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderOpenRouter}, nil)
 
 	rec := h.do(t, "OPTIONS", "/api/health", nil, "")
 	exigirStatus(t, rec, http.StatusOK)
@@ -802,7 +800,7 @@ func TestCORSRespondePreflight(t *testing.T) {
 }
 
 func TestRespostasSaoJSONUTF8(t *testing.T) {
-	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderGemini}, nil)
+	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderOpenRouter}, nil)
 
 	rec := h.do(t, "GET", "/api/health", nil, "")
 	if ct := rec.Header().Get("Content-Type"); ct != "application/json; charset=utf-8" {
@@ -814,7 +812,7 @@ func TestRespostasSaoJSONUTF8(t *testing.T) {
 // calendário real. Sem isso o motor confia no campo "w" lido do documento — e é
 // ele que decide se um dia sem batimento é falta ou folga.
 func TestProcessUsaOCalendarioRealQuandoRecebeOMes(t *testing.T) {
-	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderGemini}, nil)
+	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderOpenRouter}, nil)
 
 	// 6 de junho de 2026 é sábado, mas o documento veio dizendo "Seg".
 	// Sem batimento algum: pelo campo lido seria falta; pelo calendário, folga.
@@ -841,7 +839,7 @@ func TestProcessUsaOCalendarioRealQuandoRecebeOMes(t *testing.T) {
 
 // Sem o mês informado o comportamento antigo continua valendo: o campo "w" manda.
 func TestProcessSemMesConfiaNoCampoLido(t *testing.T) {
-	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderGemini}, nil)
+	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderOpenRouter}, nil)
 
 	payload := `{"dias":[{"d":6,"w":"Seg","saldo":"-08:00"}]}`
 	rec := h.do(t, "POST", "/api/process", strings.NewReader(payload), "application/json")
@@ -858,7 +856,7 @@ func TestProcessSemMesConfiaNoCampoLido(t *testing.T) {
 
 // A escolha manual do tipo de dia agora atravessa o /api/process.
 func TestProcessRespeitaEscolhaManualDoTipoDeDia(t *testing.T) {
-	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderGemini}, nil)
+	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderOpenRouter}, nil)
 
 	payload := `{"mes_ano":"06/2026","dias":[
 		{"d":8,"w":"Seg","mot":"DISPENSA PARA CURSO",

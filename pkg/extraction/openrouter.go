@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/fernangcortes/ponto-real-go/pkg/apperr"
@@ -35,7 +36,7 @@ func (o *OpenRouterExtractor) url() string {
 // NewOpenRouterExtractor cria um novo extractor OpenRouter.
 func NewOpenRouterExtractor(apiKey, model string) *OpenRouterExtractor {
 	if model == "" {
-		model = "google/gemini-2.0-flash"
+		model = ModeloPadrao(ProviderOpenRouter)
 	}
 	return &OpenRouterExtractor{
 		APIKey: apiKey,
@@ -92,8 +93,24 @@ type openRouterResponse struct {
 		} `json:"message"`
 	} `json:"choices"`
 	Error *struct {
+		Code    int    `json:"code"`
 		Message string `json:"message"`
 	} `json:"error"`
+}
+
+// erroPassageiro diz se vale repetir uma recusa do OpenRouter. Ele devolve o
+// código HTTP no corpo do erro, e quatro códigos falam do momento, não do
+// pedido: 408 (o modelo demorou), 429 (limite de uso, comum na camada free),
+// 502 (o fornecedor do modelo falhou — o "Provider returned error") e 503
+// (nenhum fornecedor disponível agora). Chave inválida (401), saldo (402) e
+// moderação (403) não melhoram repetindo.
+func erroPassageiro(code int) bool {
+	switch code {
+	case http.StatusRequestTimeout, http.StatusTooManyRequests,
+		http.StatusBadGateway, http.StatusServiceUnavailable:
+		return true
+	}
+	return false
 }
 
 // Extract envia o arquivo (imagem ou PDF) ao OpenRouter e retorna o Timesheet estruturado.
@@ -178,8 +195,17 @@ func (o *OpenRouterExtractor) tentar(ctx context.Context, jsonBody []byte, tenta
 	}
 
 	if orResp.Error != nil {
-		// Geralmente chave inválida ou saldo insuficiente: repetir não ajuda.
-		return nil, naoRepetir(fmt.Errorf("%w — OpenRouter: %s", apperr.ErrProvedorRecusou, orResp.Error.Message))
+		apiErr := fmt.Errorf("%w — OpenRouter: %s", apperr.ErrProvedorRecusou, orResp.Error.Message)
+		if !erroPassageiro(orResp.Error.Code) {
+			return nil, naoRepetir(apiErr)
+		}
+		if orResp.Error.Code == http.StatusTooManyRequests {
+			// Limite de uso: espera um pouco mais que o backoff padrão.
+			if err := esperar(ctx, esperaRateLimit); err != nil {
+				return nil, err
+			}
+		}
+		return nil, apiErr
 	}
 
 	if len(orResp.Choices) == 0 || orResp.Choices[0].Message.Content == "" {
@@ -200,4 +226,28 @@ func (o *OpenRouterExtractor) tentar(ctx context.Context, jsonBody []byte, tenta
 	}
 
 	return &timesheet, nil
+}
+
+// cleanJSONResponse remove wrappers de markdown da resposta.
+func cleanJSONResponse(s string) string {
+	s = strings.TrimSpace(s)
+	// Remover ```json ... ```
+	if strings.HasPrefix(s, "```json") {
+		s = strings.TrimPrefix(s, "```json")
+		s = strings.TrimSuffix(s, "```")
+		s = strings.TrimSpace(s)
+	} else if strings.HasPrefix(s, "```") {
+		s = strings.TrimPrefix(s, "```")
+		s = strings.TrimSuffix(s, "```")
+		s = strings.TrimSpace(s)
+	}
+	return s
+}
+
+// truncate corta uma string para o comprimento máximo.
+func truncate(s string, maxLen int) string {
+	if len(s) <= maxLen {
+		return s
+	}
+	return s[:maxLen] + "..."
 }

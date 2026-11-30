@@ -21,7 +21,7 @@ import (
 // mesmo com o bug, então o portão de verdade é o CI (a máquina de
 // desenvolvimento não tem compilador C para o -race).
 func TestSettingsConcorrentesNaoDaoRace(t *testing.T) {
-	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderGemini, GeminiAPIKey: "inicial"}, nil)
+	h := newHarness(t, models.AppSettings{Provider: extraction.ProviderOpenRouter, OpenRouterAPIKey: "inicial"}, nil)
 
 	const goroutines = 8
 	const iteracoes = 25
@@ -45,7 +45,7 @@ func TestSettingsConcorrentesNaoDaoRace(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for j := 0; j < iteracoes; j++ {
-				chamar("POST", "/api/settings", `{"provider":"openrouter","open_router_api_key":"chave"}`)
+				chamar("POST", "/api/settings", `{"open_router_api_key":"chave"}`)
 			}
 		}()
 	}
@@ -65,14 +65,13 @@ func TestSettingsConcorrentesNaoDaoRace(t *testing.T) {
 
 	wg.Wait()
 
-	// Estado final coerente: o provedor mudou e a chave do gemini sobreviveu,
-	// já que nenhuma escrita a sobrescreveu.
+	// Estado final coerente: toda escrita gravou a mesma chave.
 	final := h.settings.ultimo()
 	if final.Provider != extraction.ProviderOpenRouter {
 		t.Errorf("Provider = %q; esperado openrouter", final.Provider)
 	}
-	if final.GeminiAPIKey != "inicial" {
-		t.Errorf("GeminiAPIKey = %q; nenhuma escrita deveria tê-la tocado", final.GeminiAPIKey)
+	if final.OpenRouterAPIKey != "chave" {
+		t.Errorf("OpenRouterAPIKey = %q; esperado a chave escrita", final.OpenRouterAPIKey)
 	}
 }
 
@@ -80,39 +79,35 @@ func TestSettingsConcorrentesNaoDaoRace(t *testing.T) {
 // sem passar pelo lock.
 func TestGetDevolveCopia(t *testing.T) {
 	store := newSettingsStore(&fakeSettingsRepo{
-		settings: models.AppSettings{Provider: extraction.ProviderGemini, GeminiAPIKey: "original"},
+		settings: models.AppSettings{Provider: extraction.ProviderOpenRouter, OpenRouterAPIKey: "original"},
 	})
 
 	copia := store.Get()
-	copia.GeminiAPIKey = "adulterada"
+	copia.OpenRouterAPIKey = "adulterada"
 
-	if store.Get().GeminiAPIKey != "original" {
+	if store.Get().OpenRouterAPIKey != "original" {
 		t.Error("mexer na cópia alterou o estado interno do store")
 	}
 }
 
-func TestChaveDoProvedorAtivoIgnoraChaveDoOutro(t *testing.T) {
-	casos := []struct {
-		nome     string
-		settings models.AppSettings
-		provider string
-		chave    string
-	}{
-		{"gemini", models.AppSettings{Provider: extraction.ProviderGemini, GeminiAPIKey: "g", OpenRouterAPIKey: "o"}, extraction.ProviderGemini, "g"},
-		{"openrouter", models.AppSettings{Provider: extraction.ProviderOpenRouter, GeminiAPIKey: "g", OpenRouterAPIKey: "o"}, extraction.ProviderOpenRouter, "o"},
-		{"openrouter sem chave própria", models.AppSettings{Provider: extraction.ProviderOpenRouter, GeminiAPIKey: "g"}, extraction.ProviderOpenRouter, ""},
-	}
-
-	for _, c := range casos {
-		t.Run(c.nome, func(t *testing.T) {
-			t.Setenv("GEMINI_API_KEY", "")
+// O provedor Gemini direto saiu em 2026-11-30. Um settings.json gravado antes
+// pode dizer "gemini" (ou não dizer nada): ambos passam a valer como OpenRouter,
+// com a chave do OpenRouter que estiver salva.
+func TestProvedorAntigoOuVazioViraOpenRouter(t *testing.T) {
+	for _, provider := range []string{"gemini", ""} {
+		t.Run("provider="+provider, func(t *testing.T) {
 			t.Setenv("OPENROUTER_API_KEY", "")
 
-			store := newSettingsStore(&fakeSettingsRepo{settings: c.settings})
-			provider, chave := store.ChaveDoProvedorAtivo()
+			store := newSettingsStore(&fakeSettingsRepo{
+				settings: models.AppSettings{Provider: provider, OpenRouterAPIKey: "o"},
+			})
+			gotProvider, chave := store.ChaveDoProvedorAtivo()
 
-			if provider != c.provider || chave != c.chave {
-				t.Errorf("= (%q, %q); esperado (%q, %q)", provider, chave, c.provider, c.chave)
+			if gotProvider != extraction.ProviderOpenRouter || chave != "o" {
+				t.Errorf("= (%q, %q); esperado (openrouter, o)", gotProvider, chave)
+			}
+			if p := store.Get().Provider; p != extraction.ProviderOpenRouter {
+				t.Errorf("Provider = %q; esperado openrouter", p)
 			}
 		})
 	}
@@ -124,12 +119,11 @@ func TestChaveDoProvedorAtivoIgnoraChaveDoOutro(t *testing.T) {
 //
 // Antes isso era um `if os.Getenv("VERCEL") != "1"` dentro do handler.
 func TestSemPersistenciaMudancaValeEmMemoria(t *testing.T) {
-	t.Setenv("GEMINI_API_KEY", "")
 	t.Setenv("OPENROUTER_API_KEY", "")
 
 	store := newSettingsStore(repository.NoopSettingsRepository{})
 
-	if err := store.Atualizar(extraction.ProviderOpenRouter, "", "chave"); err != nil {
+	if err := store.Atualizar("chave"); err != nil {
 		t.Fatalf("Atualizar com repositório no-op não deveria falhar: %v", err)
 	}
 
@@ -143,28 +137,26 @@ func TestSemPersistenciaMudancaValeEmMemoria(t *testing.T) {
 // sem disco) não impede o servidor de subir: o store cai no padrão e completa
 // pelas variáveis de ambiente.
 func TestFalhaAoCarregarCaiNoPadraoEnoAmbiente(t *testing.T) {
-	t.Setenv("GEMINI_API_KEY", "chave-do-ambiente")
-	t.Setenv("OPENROUTER_API_KEY", "")
+	t.Setenv("OPENROUTER_API_KEY", "chave-do-ambiente")
 
 	store := newSettingsStore(repository.NoopSettingsRepository{})
 
 	atual := store.Get()
-	if atual.Provider != extraction.ProviderGemini {
-		t.Errorf("Provider = %q; esperado o padrão gemini", atual.Provider)
+	if atual.Provider != extraction.ProviderOpenRouter {
+		t.Errorf("Provider = %q; esperado openrouter", atual.Provider)
 	}
-	if atual.GeminiAPIKey != "chave-do-ambiente" {
-		t.Errorf("GeminiAPIKey = %q; deveria vir do ambiente", atual.GeminiAPIKey)
+	if atual.OpenRouterAPIKey != "chave-do-ambiente" {
+		t.Errorf("OpenRouterAPIKey = %q; deveria vir do ambiente", atual.OpenRouterAPIKey)
 	}
 }
 
 func TestAtualizarPropagaErroDeGravacao(t *testing.T) {
-	t.Setenv("GEMINI_API_KEY", "")
 	t.Setenv("OPENROUTER_API_KEY", "")
 
 	repo := &fakeSettingsRepo{saveErr: errGravacao}
 	store := newSettingsStore(repo)
 
-	if err := store.Atualizar(extraction.ProviderGemini, "chave", ""); err == nil {
+	if err := store.Atualizar("chave"); err == nil {
 		t.Error("esperado erro vindo do repositório")
 	}
 }

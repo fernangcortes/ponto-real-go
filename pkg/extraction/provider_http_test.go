@@ -12,22 +12,13 @@ import (
 	"time"
 )
 
-// Testes das duas implementações de Extractor contra um servidor local.
+// Testes do Extractor do OpenRouter contra um servidor local.
 // Cobrem o que a Fase 1 corrigiu: retry sem vazar corpo de resposta,
 // cancelamento por contexto e erro não-repetível parando na hora.
 
 // folhaJSON é uma resposta de extração válida, com um dia.
 const folhaJSON = `{"version":1,"mes_ano":"06/2026","servidor":{"nome":"FULANO"},` +
 	`"dias":[{"d":1,"w":"Seg","e1":"08:00","s1":"12:00","e2":"13:00","s2":"17:00"}]}`
-
-func respostaGemini(texto string) string {
-	b, _ := json.Marshal(map[string]any{
-		"candidates": []any{
-			map[string]any{"content": map[string]any{"parts": []any{map[string]any{"text": texto}}}},
-		},
-	})
-	return string(b)
-}
 
 func respostaOpenRouter(texto string) string {
 	b, _ := json.Marshal(map[string]any{
@@ -45,52 +36,16 @@ func backoffRapido(t *testing.T) {
 	t.Cleanup(func() { backoffBase, esperaRateLimit = base, rate })
 }
 
-func novoGemini(t *testing.T, srv *httptest.Server) *GeminiExtractor {
-	t.Helper()
-	backoffRapido(t)
-	e := NewGeminiExtractor("chave-secreta", "gemini-2.5-flash")
-	e.baseURL = srv.URL
-	e.client = srv.Client()
-	return e
-}
-
 func novoOpenRouter(t *testing.T, srv *httptest.Server) *OpenRouterExtractor {
 	t.Helper()
 	backoffRapido(t)
-	e := NewOpenRouterExtractor("chave-secreta", "google/gemini-2.5-flash")
+	e := NewOpenRouterExtractor("chave-secreta", "google/gemini-3.5-flash-lite")
 	e.endpoint = srv.URL
 	e.client = srv.Client()
 	return e
 }
 
 // --- Caminho feliz e credenciais ---
-
-func TestGeminiMandaChaveNoCabecalhoNaoNaURL(t *testing.T) {
-	var gotHeader, gotQuery string
-
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotHeader = r.Header.Get("x-goog-api-key")
-		gotQuery = r.URL.RawQuery
-		fmt.Fprint(w, respostaGemini(folhaJSON))
-	}))
-	defer srv.Close()
-
-	ts, err := novoGemini(t, srv).Extract(context.Background(), []byte("arquivo"), "image/png")
-	if err != nil {
-		t.Fatalf("Extract: %v", err)
-	}
-	if len(ts.Dias) != 1 {
-		t.Errorf("len(Dias) = %d; esperado 1", len(ts.Dias))
-	}
-
-	if gotHeader != "chave-secreta" {
-		t.Errorf("x-goog-api-key = %q; esperado a chave", gotHeader)
-	}
-	// A chave costumava viajar como ?key=... — URL vaza em log de proxy e histórico.
-	if strings.Contains(gotQuery, "chave-secreta") {
-		t.Errorf("a chave apareceu na query string: %q", gotQuery)
-	}
-}
 
 func TestOpenRouterMandaBearer(t *testing.T) {
 	var gotAuth string
@@ -112,11 +67,11 @@ func TestOpenRouterMandaBearer(t *testing.T) {
 // A resposta pode vir embrulhada em bloco de código markdown.
 func TestRespostaEmMarkdownEhDesembrulhada(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprint(w, respostaGemini("```json\n"+folhaJSON+"\n```"))
+		fmt.Fprint(w, respostaOpenRouter("```json\n"+folhaJSON+"\n```"))
 	}))
 	defer srv.Close()
 
-	ts, err := novoGemini(t, srv).Extract(context.Background(), []byte("arquivo"), "image/png")
+	ts, err := novoOpenRouter(t, srv).Extract(context.Background(), []byte("arquivo"), "image/png")
 	if err != nil {
 		t.Fatalf("Extract: %v", err)
 	}
@@ -127,19 +82,19 @@ func TestRespostaEmMarkdownEhDesembrulhada(t *testing.T) {
 
 // --- Retry ---
 
-func TestGeminiRepeteAteConseguir(t *testing.T) {
+func TestRepeteAteConseguir(t *testing.T) {
 	var chamadas int32
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if atomic.AddInt32(&chamadas, 1) < 3 {
-			fmt.Fprint(w, respostaGemini("isso não é JSON"))
+			fmt.Fprint(w, respostaOpenRouter("isso não é JSON"))
 			return
 		}
-		fmt.Fprint(w, respostaGemini(folhaJSON))
+		fmt.Fprint(w, respostaOpenRouter(folhaJSON))
 	}))
 	defer srv.Close()
 
-	ts, err := novoGemini(t, srv).Extract(context.Background(), []byte("arquivo"), "image/png")
+	ts, err := novoOpenRouter(t, srv).Extract(context.Background(), []byte("arquivo"), "image/png")
 	if err != nil {
 		t.Fatalf("Extract: %v", err)
 	}
@@ -151,43 +106,21 @@ func TestGeminiRepeteAteConseguir(t *testing.T) {
 	}
 }
 
-func TestGeminiDesisteDepoisDeTresTentativas(t *testing.T) {
+func TestDesisteDepoisDeTresTentativas(t *testing.T) {
 	var chamadas int32
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		atomic.AddInt32(&chamadas, 1)
-		fmt.Fprint(w, respostaGemini("isso nunca vai virar JSON"))
+		fmt.Fprint(w, respostaOpenRouter("isso nunca vai virar JSON"))
 	}))
 	defer srv.Close()
 
-	_, err := novoGemini(t, srv).Extract(context.Background(), []byte("arquivo"), "image/png")
+	_, err := novoOpenRouter(t, srv).Extract(context.Background(), []byte("arquivo"), "image/png")
 	if err == nil {
 		t.Fatal("esperado erro depois de esgotar as tentativas")
 	}
 	if n := atomic.LoadInt32(&chamadas); n != tentativasMax {
 		t.Errorf("chamadas = %d; esperado %d", n, tentativasMax)
-	}
-}
-
-// Chave inválida não melhora repetindo: tem que falhar na primeira.
-func TestGeminiErroDeCredencialNaoRepete(t *testing.T) {
-	var chamadas int32
-
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		atomic.AddInt32(&chamadas, 1)
-		fmt.Fprint(w, `{"error":{"code":401,"message":"API key not valid","status":"UNAUTHENTICATED"}}`)
-	}))
-	defer srv.Close()
-
-	_, err := novoGemini(t, srv).Extract(context.Background(), []byte("arquivo"), "image/png")
-	if err == nil {
-		t.Fatal("esperado erro")
-	}
-	if !strings.Contains(err.Error(), "API key not valid") {
-		t.Errorf("erro = %v; esperado a mensagem do provedor", err)
-	}
-	if n := atomic.LoadInt32(&chamadas); n != 1 {
-		t.Errorf("chamadas = %d; erro de credencial não pode ser repetido", n)
 	}
 }
 
@@ -215,14 +148,14 @@ func TestZeroDiasEhRepetido(t *testing.T) {
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if atomic.AddInt32(&chamadas, 1) == 1 {
-			fmt.Fprint(w, respostaGemini(`{"version":1,"mes_ano":"06/2026","dias":[]}`))
+			fmt.Fprint(w, respostaOpenRouter(`{"version":1,"mes_ano":"06/2026","dias":[]}`))
 			return
 		}
-		fmt.Fprint(w, respostaGemini(folhaJSON))
+		fmt.Fprint(w, respostaOpenRouter(folhaJSON))
 	}))
 	defer srv.Close()
 
-	if _, err := novoGemini(t, srv).Extract(context.Background(), []byte("arquivo"), "image/png"); err != nil {
+	if _, err := novoOpenRouter(t, srv).Extract(context.Background(), []byte("arquivo"), "image/png"); err != nil {
 		t.Fatalf("Extract: %v", err)
 	}
 	if n := atomic.LoadInt32(&chamadas); n != 2 {
@@ -249,7 +182,7 @@ func TestCancelamentoInterrompeAChamada(t *testing.T) {
 	}()
 
 	inicio := time.Now()
-	_, err := novoGemini(t, srv).Extract(ctx, []byte("arquivo"), "image/png")
+	_, err := novoOpenRouter(t, srv).Extract(ctx, []byte("arquivo"), "image/png")
 	decorrido := time.Since(inicio)
 
 	if err == nil {
@@ -265,17 +198,81 @@ func TestContextoJaCanceladoNaoChamaOProvedor(t *testing.T) {
 	var chamadas int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		atomic.AddInt32(&chamadas, 1)
-		fmt.Fprint(w, respostaGemini(folhaJSON))
+		fmt.Fprint(w, respostaOpenRouter(folhaJSON))
 	}))
 	defer srv.Close()
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	if _, err := novoGemini(t, srv).Extract(ctx, []byte("arquivo"), "image/png"); err == nil {
+	if _, err := novoOpenRouter(t, srv).Extract(ctx, []byte("arquivo"), "image/png"); err == nil {
 		t.Fatal("esperado erro com contexto já cancelado")
 	}
 	if n := atomic.LoadInt32(&chamadas); n != 0 {
 		t.Errorf("chamadas = %d; contexto cancelado não deveria chegar ao provedor", n)
+	}
+}
+
+// --- Recusas do OpenRouter: quais repetir ---
+
+// Chave inválida não melhora repetindo: tem que falhar na primeira.
+func TestOpenRouterChaveInvalidaNaoRepete(t *testing.T) {
+	var chamadas int32
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&chamadas, 1)
+		fmt.Fprint(w, `{"error":{"code":401,"message":"User not found."}}`)
+	}))
+	defer srv.Close()
+
+	_, err := novoOpenRouter(t, srv).Extract(context.Background(), []byte("arquivo"), "image/png")
+	if err == nil || !strings.Contains(err.Error(), "User not found") {
+		t.Fatalf("erro = %v; esperado a mensagem do provedor", err)
+	}
+	if n := atomic.LoadInt32(&chamadas); n != 1 {
+		t.Errorf("chamadas = %d; erro de credencial não pode ser repetido", n)
+	}
+}
+
+// Falha do fornecedor (502) e limite de uso (429) passam; vale tentar de novo.
+// "Provider returned error" é a mensagem que o OpenRouter usa para o 502.
+func TestOpenRouterErroPassageiroRepete(t *testing.T) {
+	for _, code := range []int{408, 429, 502, 503} {
+		t.Run(fmt.Sprint(code), func(t *testing.T) {
+			var chamadas int32
+
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if atomic.AddInt32(&chamadas, 1) == 1 {
+					fmt.Fprintf(w, `{"error":{"code":%d,"message":"Provider returned error"}}`, code)
+					return
+				}
+				fmt.Fprint(w, respostaOpenRouter(folhaJSON))
+			}))
+			defer srv.Close()
+
+			if _, err := novoOpenRouter(t, srv).Extract(context.Background(), []byte("arquivo"), "image/png"); err != nil {
+				t.Fatalf("Extract: %v", err)
+			}
+			if n := atomic.LoadInt32(&chamadas); n != 2 {
+				t.Errorf("chamadas = %d; esperado 2", n)
+			}
+		})
+	}
+}
+
+func TestOpenRouterSaldoInsuficienteNaoRepete(t *testing.T) {
+	var chamadas int32
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&chamadas, 1)
+		fmt.Fprint(w, `{"error":{"code":402,"message":"Insufficient credits"}}`)
+	}))
+	defer srv.Close()
+
+	if _, err := novoOpenRouter(t, srv).Extract(context.Background(), []byte("arquivo"), "image/png"); err == nil {
+		t.Fatal("esperado erro")
+	}
+	if n := atomic.LoadInt32(&chamadas); n != 1 {
+		t.Errorf("chamadas = %d; esperado 1", n)
 	}
 }

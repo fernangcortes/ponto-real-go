@@ -284,7 +284,7 @@ func TestNoopTimesheetDescartaGravacoes(t *testing.T) {
 func TestNoopSettingsNaoGuardaNada(t *testing.T) {
 	r := NoopSettingsRepository{}
 
-	if err := r.Save(models.AppSettings{Provider: "gemini", GeminiAPIKey: "k"}); err != nil {
+	if err := r.Save(models.AppSettings{Provider: "openrouter", OpenRouterAPIKey: "k"}); err != nil {
 		t.Errorf("Save no-op não deveria falhar: %v", err)
 	}
 
@@ -343,7 +343,7 @@ func TestSettingsGravadoComPermissaoRestrita(t *testing.T) {
 	r := NewJSONSettingsRepository("settings_perm_tmp.json")
 	t.Cleanup(func() { os.Remove(r.filepath()) })
 
-	if err := r.Save(models.AppSettings{Provider: "gemini", GeminiAPIKey: "segredo"}); err != nil {
+	if err := r.Save(models.AppSettings{Provider: "openrouter", OpenRouterAPIKey: "segredo"}); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
 

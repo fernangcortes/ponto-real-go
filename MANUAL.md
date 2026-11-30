@@ -54,7 +54,7 @@ visível o que foi lido e o que foi inventado.
 ### Requisitos
 
 - Go 1.25 ou mais novo
-- Uma chave de API do **Google Gemini** ou do **OpenRouter**
+- Uma chave de API do **OpenRouter** ([openrouter.ai/keys](https://openrouter.ai/keys))
 
 ### Rodar
 
@@ -97,7 +97,7 @@ tipo é inferido pelo nome e pelos primeiros bytes do arquivo.
    └──────┬──────┘
           ▼
    ┌─────────────┐
-   │ 2. IA lê    │  Gemini ou OpenRouter transcrevem a tabela
+   │ 2. IA lê    │  Um modelo via OpenRouter transcreve a tabela
    └──────┬──────┘
           ▼
    ┌─────────────┐

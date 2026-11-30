@@ -34,12 +34,9 @@ func newSettingsStore(repo repository.SettingsRepository) *settingsStore {
 		s.atual = carregado
 	}
 
-	if s.atual.Provider == "" {
-		s.atual.Provider = extraction.ProviderGemini
-	}
-	if s.atual.GeminiAPIKey == "" {
-		s.atual.GeminiAPIKey = os.Getenv("GEMINI_API_KEY")
-	}
+	// O OpenRouter é o único provedor; um arquivo antigo que diga "gemini"
+	// (ou nada) passa a valer como OpenRouter.
+	s.atual.Provider = extraction.ProviderOpenRouter
 	if s.atual.OpenRouterAPIKey == "" {
 		s.atual.OpenRouterAPIKey = os.Getenv("OPENROUTER_API_KEY")
 	}
@@ -62,18 +59,11 @@ func (s *settingsStore) Get() models.AppSettings {
 // Não há mais decisão de "gravar ou não" aqui: em ambiente sem persistência
 // quem monta o grafo injeta um NoopSettingsRepository, e a gravação vira um
 // no-op de graça.
-func (s *settingsStore) Atualizar(provider, geminiKey, openRouterKey string) error {
+func (s *settingsStore) Atualizar(openRouterKey string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if p := strings.TrimSpace(provider); p != "" {
-		s.atual.Provider = p
-	} else {
-		s.atual.Provider = extraction.ProviderGemini
-	}
-	if k := strings.TrimSpace(geminiKey); k != "" {
-		s.atual.GeminiAPIKey = k
-	}
+	s.atual.Provider = extraction.ProviderOpenRouter
 	if k := strings.TrimSpace(openRouterKey); k != "" {
 		s.atual.OpenRouterAPIKey = k
 	}
@@ -81,12 +71,7 @@ func (s *settingsStore) Atualizar(provider, geminiKey, openRouterKey string) err
 	return s.repo.Save(s.atual)
 }
 
-// ChaveDoProvedorAtivo devolve a chave do provedor selecionado. A chave do
-// outro provedor não serve como substituta.
+// ChaveDoProvedorAtivo devolve o provedor e a chave usados na extração.
 func (s *settingsStore) ChaveDoProvedorAtivo() (provider, apiKey string) {
-	atual := s.Get()
-	if atual.Provider == extraction.ProviderOpenRouter {
-		return extraction.ProviderOpenRouter, atual.OpenRouterAPIKey
-	}
-	return atual.Provider, atual.GeminiAPIKey
+	return extraction.ProviderOpenRouter, s.Get().OpenRouterAPIKey
 }
