@@ -1,6 +1,6 @@
 package extraction
 
-// ExtractionPrompt é o prompt enviado ao Gemini para extrair dados de folhas de ponto.
+// ExtractionPrompt é o prompt enviado ao modelo para extrair dados de folhas de ponto.
 // Reconhece dois formatos: PNG (sistema eletrônico) e PDF (Ficha de Frequência oficial SFR/UEG).
 const ExtractionPrompt = `Você é um sistema de OCR especializado em folhas de frequência de servidores públicos brasileiros. Sua tarefa é extrair TODOS os dados da imagem/PDF fornecido e retornar EXCLUSIVAMENTE um JSON válido, sem markdown, sem comentários, sem texto adicional.
 

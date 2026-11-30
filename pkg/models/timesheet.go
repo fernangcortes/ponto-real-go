@@ -149,8 +149,10 @@ type MonthSummary struct {
 
 // AppSettings contém configurações salvas localmente.
 type AppSettings struct {
-	Provider         string `json:"provider"` // "gemini" ou "openrouter"
-	GeminiAPIKey     string `json:"gemini_api_key,omitempty"`
+	// Provider é sempre "openrouter". Um settings.json antigo pode trazer
+	// "gemini" e uma gemini_api_key: o primeiro é corrigido ao carregar, a
+	// segunda é ignorada e some na próxima gravação.
+	Provider         string `json:"provider"`
 	OpenRouterAPIKey string `json:"open_router_api_key,omitempty"`
 }
 

@@ -104,10 +104,7 @@
             <span class="upload-hint">Arraste ou clique para selecionar</span>
             <span class="upload-hint-sub">PNG, JPEG, PDF (máx. 10MB)</span>
             <div class="upload-controls">
-                <select id="modelSelect" class="model-select" aria-label="Selecionar modelo">
-                    <option value="gemini-3.1-flash-lite-preview">⚡ Flash Lite</option>
-                    <option value="gemini-3.1-pro-preview">🧠 Pro</option>
-                </select>
+                <select id="modelSelect" class="model-select" aria-label="Selecionar modelo"></select>
                 <button class="btn-upload" id="uploadBtn">Processar</button>
             </div>
             <input type="file" id="fileInput" accept=".png,.jpg,.jpeg,.webp,.pdf" hidden>
@@ -118,16 +115,13 @@
             <span class="file-size" id="fileSize"></span>
             <button class="btn-link" id="fileChange">Trocar</button>
             <div class="upload-controls">
-                <select id="modelSelect2" class="model-select" aria-label="Selecionar modelo">
-                    <option value="gemini-3.1-flash-lite-preview">⚡ Flash Lite</option>
-                    <option value="gemini-3.1-pro-preview">🧠 Pro</option>
-                </select>
+                <select id="modelSelect2" class="model-select" aria-label="Selecionar modelo"></select>
                 <button class="btn-upload" id="uploadBtn2">Processar</button>
             </div>
         </div>
         <div class="upload-loading" id="uploadLoading" style="display:none">
             <div class="spinner-sm"></div>
-            <span id="loadingText">Extraindo com <strong id="loadingModel">Gemini</strong>...</span>
+            <span id="loadingText">Extraindo com <strong id="loadingModel">IA</strong>...</span>
         </div>
         <div class="upload-success" id="uploadSuccess" style="display:none">
             <span class="success-icon-sm">✅</span>
@@ -309,24 +303,11 @@
                 <button class="icon-btn" id="closeSettingsModal" aria-label="Fechar">&times;</button>
             </div>
             <div class="modal-body">
-                <div class="form-group" style="margin-bottom: 15px;">
-                    <label for="apiProvider">Provedor de IA</label>
-                    <select id="apiProvider" class="model-select" style="width: 100%; height: 38px; border-radius: 6px;">
-                        <option value="gemini">Google Gemini (Direto)</option>
-                        <option value="openrouter">OpenRouter</option>
-                    </select>
-                </div>
-                <div class="form-group" id="geminiKeyGroup">
-                    <label for="geminiApiKey">Chave da API Gemini (Google AI Studio)</label>
-                    <input type="password" id="geminiApiKey" placeholder="AIzaSy...">
-                    <small>Sua chave fica salva localmente no arquivo settings.json. <a
-                            href="https://aistudio.google.com/app/apikey" target="_blank"
-                            style="color:var(--primary)">Obter uma chave</a></small>
-                </div>
-                <div class="form-group" id="openRouterKeyGroup" style="display: none;">
+                <div class="form-group" id="openRouterKeyGroup">
                     <label for="openRouterApiKey">Chave da API OpenRouter</label>
                     <input type="password" id="openRouterApiKey" placeholder="sk-or-...">
-                    <small>Obtenha sua chave em <a href="https://openrouter.ai/keys" target="_blank"
+                    <small>Sua chave fica salva localmente no arquivo settings.json. Obtenha uma em <a
+                            href="https://openrouter.ai/keys" target="_blank"
                             style="color:var(--primary)">openrouter.ai/keys</a></small>
                 </div>
             </div>

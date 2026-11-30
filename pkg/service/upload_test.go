@@ -32,7 +32,7 @@ func TestNormalizarExigeChave(t *testing.T) {
 }
 
 func TestNormalizarRecusaArquivoVazio(t *testing.T) {
-	req := UploadRequest{Filename: "ponto.png", Provider: extraction.ProviderGemini, APIKey: "k"}
+	req := UploadRequest{Filename: "ponto.png", Provider: extraction.ProviderOpenRouter, APIKey: "k"}
 
 	if err := req.normalizar(); !errors.Is(err, apperr.ErrArquivoInvalido) {
 		t.Errorf("err = %v; esperado ErrArquivoInvalido", err)
@@ -57,7 +57,7 @@ func TestNormalizarInfereMimeQuandoGenerico(t *testing.T) {
 				Arquivo:  conteudoPNG,
 				MimeType: c.mime,
 				Filename: c.filename,
-				Provider: extraction.ProviderGemini,
+				Provider: extraction.ProviderOpenRouter,
 				APIKey:   "k",
 			}
 			if err := req.normalizar(); err != nil {
@@ -75,7 +75,7 @@ func TestNormalizarRecusaTipoNaoSuportado(t *testing.T) {
 		Arquivo:  []byte("PK\x03\x04conteudo"),
 		MimeType: "application/vnd.ms-excel",
 		Filename: "planilha.xlsx",
-		Provider: extraction.ProviderGemini,
+		Provider: extraction.ProviderOpenRouter,
 		APIKey:   "k",
 	}
 
@@ -90,8 +90,7 @@ func TestNormalizarRecusaTipoNaoSuportado(t *testing.T) {
 
 func TestNormalizarAplicaModeloPadraoDoProvedor(t *testing.T) {
 	casos := map[string]string{
-		extraction.ProviderGemini:     "gemini-2.5-flash",
-		extraction.ProviderOpenRouter: "google/gemini-2.5-flash",
+		extraction.ProviderOpenRouter: "google/gemini-3.5-flash-lite",
 	}
 
 	for provider, esperado := range casos {
@@ -113,14 +112,15 @@ func TestNormalizarAplicaModeloPadraoDoProvedor(t *testing.T) {
 	}
 }
 
-func TestNormalizarRecusaModeloDeOutroProvedor(t *testing.T) {
+func TestNormalizarRecusaModeloForaDoCatalogo(t *testing.T) {
 	req := UploadRequest{
 		Arquivo:  conteudoPNG,
 		MimeType: "image/png",
 		Filename: "ponto.png",
-		// Modelo válido no catálogo do OpenRouter, não no do Gemini.
-		Modelo:   "google/gemini-2.5-flash",
-		Provider: extraction.ProviderGemini,
+		// ID da antiga API direta do Gemini: sem o prefixo "google/", o
+		// OpenRouter não o reconhece, e o catálogo também não.
+		Modelo:   "gemini-2.5-flash",
+		Provider: extraction.ProviderOpenRouter,
 		APIKey:   "k",
 	}
 

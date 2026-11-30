@@ -16,16 +16,12 @@ type RegistryExtractorFactory struct {
 	registry map[string]func(apiKey string, model string) Extractor
 }
 
-// NewRegistryExtractorFactory cria uma fábrica com os extratores padrão registrados (Gemini e OpenRouter).
+// NewRegistryExtractorFactory cria uma fábrica com o extrator padrão registrado (OpenRouter).
 func NewRegistryExtractorFactory() *RegistryExtractorFactory {
 	factory := &RegistryExtractorFactory{
 		registry: make(map[string]func(apiKey string, model string) Extractor),
 	}
 
-	// Registrar provedores nativos
-	factory.Register(ProviderGemini, func(apiKey string, model string) Extractor {
-		return NewGeminiExtractor(apiKey, model)
-	})
 	factory.Register(ProviderOpenRouter, func(apiKey string, model string) Extractor {
 		return NewOpenRouterExtractor(apiKey, model)
 	})

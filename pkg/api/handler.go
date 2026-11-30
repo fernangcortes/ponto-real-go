@@ -73,10 +73,10 @@ func decodeBody(r *http.Request, destino any) error {
 func (h *Handler) Health(w http.ResponseWriter, r *http.Request) {
 	_, apiKey := h.settings.ChaveDoProvedorAtivo()
 	writeJSON(w, http.StatusOK, map[string]any{
-		"status":       "ok",
-		"version":      version.Atual,
-		"name":         "Ponto Real Go",
-		"gemini_ready": apiKey != "",
+		"status":    "ok",
+		"version":   version.Atual,
+		"name":      "Ponto Real Go",
+		"ia_pronta": apiKey != "",
 	})
 }
 
@@ -85,8 +85,6 @@ func (h *Handler) GetSettings(w http.ResponseWriter, r *http.Request) {
 	atual := h.settings.Get()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"provider":              atual.Provider,
-		"has_gemini_key":        atual.GeminiAPIKey != "",
-		"masked_gemini_key":     mascarar(atual.GeminiAPIKey),
 		"has_openrouter_key":    atual.OpenRouterAPIKey != "",
 		"masked_openrouter_key": mascarar(atual.OpenRouterAPIKey),
 	})
@@ -107,8 +105,6 @@ func mascarar(chave string) string {
 // SaveSettings salva a configuração usando o repositório de configurações.
 func (h *Handler) SaveSettings(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Provider         string `json:"provider"`
-		GeminiAPIKey     string `json:"gemini_api_key"`
 		OpenRouterAPIKey string `json:"open_router_api_key"`
 	}
 	if err := decodeBody(r, &req); err != nil {
@@ -116,7 +112,7 @@ func (h *Handler) SaveSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.settings.Atualizar(req.Provider, req.GeminiAPIKey, req.OpenRouterAPIKey); err != nil {
+	if err := h.settings.Atualizar(req.OpenRouterAPIKey); err != nil {
 		writeError(w, fmt.Errorf("erro ao salvar configurações: %w", err))
 		return
 	}
@@ -132,9 +128,7 @@ func (h *Handler) GetModels(w http.ResponseWriter, r *http.Request) {
 	atual := h.settings.Get()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"provider":          atual.Provider,
-		"gemini_models":     extraction.GeminiModels(),
 		"openrouter_models": extraction.OpenRouterModels(),
-		"has_gemini_key":    atual.GeminiAPIKey != "",
 		"has_or_key":        atual.OpenRouterAPIKey != "",
 	})
 }
